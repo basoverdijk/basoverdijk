@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
   #beerwood-app { --bw-a: #b45309; --bw-b: #1d4ed8; --bw-free: #047857; max-width: 1100px; margin: 0 auto; padding: 16px; color: #1f2937; font-family: system-ui, sans-serif; }
   #beerwood-app *, #beerwood-app *::before, #beerwood-app *::after { box-sizing: border-box; }
@@ -10,8 +11,7 @@
   #beerwood-app .bw-button[aria-pressed="true"] { border-color: #111827; background: #111827; color: #fff; }
   #beerwood-app .bw-button.bw-free[aria-pressed="true"] { border-color: var(--bw-free); background: var(--bw-free); }
   #beerwood-app .bw-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
-  #beerwood-map { display: grid; place-items: center; height: 560px; border: 1px solid #d1d5db; border-radius: 12px; background: #f3f4f6; }
-  #beerwood-app .bw-map-message { max-width: 320px; padding: 24px; text-align: center; color: #4b5563; }
+  #beerwood-map { z-index: 0; height: 560px; border: 1px solid #d1d5db; border-radius: 12px; background: #f3f4f6; }
   #beerwood-panel { max-height: 560px; overflow: auto; padding: 16px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
   #beerwood-app .bw-custom-controls { display: grid; gap: 10px; margin-bottom: 16px; }
   #beerwood-app .bw-custom-controls[hidden] { display: none; }
@@ -26,6 +26,13 @@
   #beerwood-app ol { padding-left: 22px; }
   #beerwood-app .bw-warning { padding: 10px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; }
   #beerwood-app .bw-error { color: #b91c1c; }
+  #beerwood-app .bw-marker { display: grid; place-items: center; width: 30px; height: 30px; border: 3px solid #fff; border-radius: 50%; color: #fff; font-weight: 700; box-shadow: 0 2px 6px #0005; }
+  #beerwood-app .bw-marker-a { background: var(--bw-a); }
+  #beerwood-app .bw-marker-b { background: var(--bw-b); }
+  #beerwood-app .bw-marker-free { background: #4b5563; }
+  #beerwood-app .bw-marker-start { background: var(--bw-free); }
+  #beerwood-app .bw-marker-end { background: var(--bw-b); }
+  #beerwood-app .bw-marker-selected { outline: 3px solid #111827; outline-offset: 2px; }
   @media (max-width: 800px) {
     #beerwood-app .bw-layout { grid-template-columns: 1fr; }
     #beerwood-map { height: 420px; }
@@ -43,7 +50,7 @@
     <button type="button" class="bw-button bw-free" id="bw-free" aria-pressed="false">Zelf twee locations</button>
   </div>
   <div class="bw-layout">
-    <div id="beerwood-map" aria-label="Interactieve Google Maps-kaart met BeerWood-locations in Lieshout"></div>
+    <div id="beerwood-map" aria-label="Interactieve kaart met BeerWood-locations in Lieshout"></div>
     <aside id="beerwood-panel">
       <div class="bw-custom-controls" id="bw-custom-controls" hidden>
         <label>Startlocation
@@ -57,6 +64,7 @@
     </aside>
   </div>
 </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
   (() => {
     const locations = {
@@ -73,33 +81,40 @@
     const routes = {
       A: {
         color: '#b45309',
+        markerClass: 'bw-marker-a',
         stopIds: ['bavaria', 'brouwersgilde', 'wilco', 'jeffrey', 'angel', 'molen'],
         note: ''
       },
       B: {
         color: '#1d4ed8',
+        markerClass: 'bw-marker-b',
         stopIds: ['bavaria', 'brouwersgilde', 'abonne', 'twan', 'holevoort', 'molen'],
         note: 'Concept: Holevoort heeft nog geen adres. De wandeltijd tussen Twan en De Molen is daarom zonder Holevoort berekend. De coördinaat van Abonné op Lankelaar 23 is een benadering.'
       }
     };
     const panelContent = document.getElementById('bw-panel-content');
-    const mapElement = document.getElementById('beerwood-map');
     const customControls = document.getElementById('bw-custom-controls');
     const startSelect = document.getElementById('bw-start');
     const endSelect = document.getElementById('bw-end');
     const routeAButton = document.getElementById('bw-route-a');
     const routeBButton = document.getElementById('bw-route-b');
     const freeButton = document.getElementById('bw-free');
-    let map = null;
-    let RouteClass = null;
-    let infoWindow = null;
-    let markers = [];
-    let routeLine = null;
+    const cartoApiKey = window.BEERWOOD_CARTO_API_KEY || '';
+    const map = L.map('beerwood-map').setView([51.5219, 5.5915], 14);
+    const markerLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
     let mode = 'A';
     let freeStart = null;
     let freeEnd = null;
-    let requestSerial = 0;
-    let mapReady = false;
+    let activeController = null;
+
+    if (cartoApiKey) {
+      L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`, {
+        subdomains: 'abcd',
+        maxZoom: 20,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      }).addTo(map);
+    }
 
     const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
       '&': '&amp;',
@@ -111,7 +126,6 @@
 
     const isKnown = id => locations[id].lat !== null && locations[id].lng !== null;
     const routableIds = ids => ids.filter(isKnown);
-    const latLng = id => ({ lat: locations[id].lat, lng: locations[id].lng });
 
     function formatDistance(meters) {
       if (meters < 1000) return `${Math.round(meters)} m`;
@@ -127,80 +141,62 @@
       return `ongeveer ${hours} u${remainder ? ` ${remainder} min` : ''}`;
     }
 
-    function instructionText(instructions) {
-      const container = document.createElement('div');
-      container.innerHTML = instructions || '';
-      return container.textContent || '';
+    function stepDescription(step) {
+      const road = step.name ? ` via ${step.name}` : '';
+      const type = step.maneuver.type;
+      if (type === 'depart') return `Vertrek${road}`;
+      if (type === 'arrive') return 'Aankomst';
+      const modifiers = {
+        left: 'links',
+        right: 'rechts',
+        straight: 'rechtdoor',
+        'slight left': 'licht links',
+        'slight right': 'licht rechts',
+        'sharp left': 'scherp links',
+        'sharp right': 'scherp rechts'
+      };
+      const modifier = modifiers[step.maneuver.modifier] || '';
+      const actions = {
+        turn: 'Sla',
+        continue: 'Blijf',
+        'new name': 'Blijf',
+        merge: 'Voeg in',
+        fork: 'Kies',
+        roundabout: 'Neem de rotonde',
+        rotary: 'Neem de rotonde',
+        exit: 'Neem de uitrit',
+        'off ramp': 'Neem de afrit',
+        'on ramp': 'Neem de oprit',
+        'end of road': 'Aan het einde van de weg'
+      };
+      const action = actions[type] || type;
+      const withModifier = modifier && !['roundabout', 'rotary', 'exit', 'off ramp', 'on ramp'].includes(type)
+        ? ` ${modifier}`
+        : '';
+      return `${action}${withModifier}${road}`;
     }
 
-    function showConfigurationMessage() {
-      mapElement.innerHTML = '<div class="bw-map-message">De Google Maps API-sleutel ontbreekt. Zie de configuratie-instructies in README.md.</div>';
-      panelContent.innerHTML = '<p class="bw-warning">Zet je Google Maps-browsersleutel in <code>window.BEERWOOD_GOOGLE_MAPS_API_KEY</code> voordat je deze embed plaatst.</p>';
-    }
-
-    function loadGoogleMaps(apiKey) {
-      if (window.google && window.google.maps) return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=nl&region=NL&loading=async`;
-        script.async = true;
-        script.defer = true;
-        script.onload = () => {
-          if (window.google && window.google.maps) resolve();
-          else reject(new Error('Google Maps is niet correct geladen'));
-        };
-        script.onerror = () => reject(new Error('Google Maps JavaScript API kon niet worden geladen'));
-        document.head.appendChild(script);
+    function markerIcon(id, label, markerClass, selected) {
+      return L.divIcon({
+        className: '',
+        html: `<div class="bw-marker ${markerClass}${selected ? ' bw-marker-selected' : ''}">${escapeHtml(label)}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
       });
-    }
-
-    function clearMarkers() {
-      markers.forEach(marker => marker.setMap(null));
-      markers = [];
-      if (infoWindow) infoWindow.close();
-    }
-
-    function clearRoute() {
-      if (routeLine) {
-        routeLine.setMap(null);
-        routeLine = null;
-      }
-    }
-
-    function createMarker(id, label, color, selected, onClick) {
-      const marker = new google.maps.Marker({
-        position: latLng(id),
-        map,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          fillColor: color,
-          fillOpacity: 1,
-          strokeColor: selected ? '#111827' : '#ffffff',
-          strokeWeight: selected ? 4 : 3,
-          scale: 12
-        },
-        label: {
-          text: String(label),
-          color: '#ffffff',
-          fontSize: '12px',
-          fontWeight: 'bold'
-        }
-      });
-      markers.push(marker);
-      if (onClick) marker.addListener('click', onClick);
-      return marker;
     }
 
     function renderMarkers() {
-      clearMarkers();
-      if (!mapReady) return;
+      markerLayer.clearLayers();
       if (mode === 'free') {
-        Object.entries(locations).filter(([id]) => isKnown(id)).forEach(([id]) => {
+        Object.entries(locations).filter(([id]) => isKnown(id)).forEach(([id, location]) => {
           const isStart = id === freeStart;
           const isEnd = id === freeEnd;
-          const color = isStart ? '#047857' : isEnd ? '#1d4ed8' : '#4b5563';
+          const markerClass = isStart ? 'bw-marker-start' : isEnd ? 'bw-marker-end' : 'bw-marker-free';
           const label = isStart ? 'A' : isEnd ? 'B' : '•';
-          createMarker(id, label, color, isStart || isEnd, () => chooseFreeLocation(id));
+          const marker = L.marker([location.lat, location.lng], {
+            icon: markerIcon(id, label, markerClass, isStart || isEnd)
+          }).addTo(markerLayer);
+          marker.on('click', () => chooseFreeLocation(id));
         });
         return;
       }
@@ -208,11 +204,10 @@
       config.stopIds.forEach((id, index) => {
         if (!isKnown(id)) return;
         const location = locations[id];
-        const marker = createMarker(id, index + 1, config.color, false);
-        marker.addListener('click', () => {
-          infoWindow.setContent(`<strong>${escapeHtml(location.name)}</strong><br>${escapeHtml(location.detail)}`);
-          infoWindow.open({ map, anchor: marker });
-        });
+        const marker = L.marker([location.lat, location.lng], {
+          icon: markerIcon(id, index + 1, config.markerClass, false)
+        }).addTo(markerLayer);
+        marker.bindPopup(`<strong>${escapeHtml(location.name)}</strong><br>${escapeHtml(location.detail)}`);
       });
     }
 
@@ -239,57 +234,49 @@
     }
 
     function routeResult(route, stopIds) {
-      const legData = route.legs || [];
-      const totalDistance = route.distanceMeters ?? legData.reduce((sum, leg) => sum + (leg.distanceMeters || 0), 0);
-      const totalMillis = route.durationMillis ?? legData.reduce((sum, leg) => sum + (leg.durationMillis || 0), 0);
-      const legs = legData.map((leg, index) => {
+      const legs = route.legs.map((leg, index) => {
         const from = locations[stopIds[index]].name;
         const to = locations[stopIds[index + 1]].name;
-        const steps = (leg.steps || []).filter(step => step.instructions && (step.distanceMeters || 0) > 0);
-        const instructions = steps.length ? `<details><summary>Routebeschrijving</summary><ol>${steps.map(step => `<li>${escapeHtml(instructionText(step.instructions))}</li>`).join('')}</ol></details>` : '';
-        return `<section class="bw-leg"><h3>${index + 1}. ${escapeHtml(from)} → ${escapeHtml(to)}</h3><div class="bw-meta">${formatDistance(leg.distanceMeters || 0)} · ${formatDuration((leg.durationMillis || 0) / 1000)}</div>${instructions}</section>`;
+        const steps = leg.steps.filter(step => step.distance > 0 && step.maneuver.type !== 'arrive');
+        const instructions = steps.length ? `<details><summary>Routebeschrijving</summary><ol>${steps.map(step => `<li>${escapeHtml(stepDescription(step))}</li>`).join('')}</ol></details>` : '';
+        return `<section class="bw-leg"><h3>${index + 1}. ${escapeHtml(from)} → ${escapeHtml(to)}</h3><div class="bw-meta">${formatDistance(leg.distance)} · ${formatDuration(leg.duration)}</div>${instructions}</section>`;
       }).join('');
       const approximate = stopIds.some(id => locations[id].approximate)
         ? '<p class="bw-warning">Let op: de coördinaat van Abonné op Lankelaar 23 is een benadering.</p>'
         : '';
-      return `<div class="bw-summary"><strong>${formatDistance(totalDistance)} · ${formatDuration(totalMillis / 1000)}</strong><br>${escapeHtml(locations[stopIds[0]].name)} → ${escapeHtml(locations[stopIds[stopIds.length - 1]].name)}</div>${approximate}${legs}`;
+      return `<div class="bw-summary"><strong>${formatDistance(route.distance)} · ${formatDuration(route.duration)}</strong><br>${escapeHtml(locations[stopIds[0]].name)} → ${escapeHtml(locations[stopIds[stopIds.length - 1]].name)}</div>${approximate}${legs}`;
     }
 
     function drawRoute(route, color) {
-      clearRoute();
-      routeLine = new google.maps.Polyline({
-        path: route.path,
-        map,
-        strokeColor: color,
-        strokeWeight: 5,
-        strokeOpacity: 0.85
-      });
-      if (route.viewport) map.fitBounds(route.viewport);
+      routeLayer.clearLayers();
+      const line = L.geoJSON(route.geometry, {
+        style: { color, weight: 5, opacity: 0.85 }
+      }).addTo(routeLayer);
+      map.fitBounds(line.getBounds(), { padding: [30, 30] });
     }
 
-    async function fetchWalkingRoute(stopIds) {
-      const request = {
-        origin: latLng(stopIds[0]),
-        destination: latLng(stopIds[stopIds.length - 1]),
-        intermediates: stopIds.slice(1, -1).map(id => ({ location: latLng(id), via: false })),
-        travelMode: 'WALKING',
-        language: 'nl',
-        region: 'nl',
-        optimizeWaypointOrder: false,
-        fields: ['path', 'distanceMeters', 'durationMillis', 'legs', 'viewport']
-      };
-      const { routes: computedRoutes } = await RouteClass.computeRoutes(request);
-      if (!computedRoutes || !computedRoutes.length) throw new Error('Geen wandelroute gevonden');
-      return computedRoutes[0];
+    async function fetchWalkingRoute(stopIds, signal) {
+      const coordinates = stopIds.map(id => `${locations[id].lng},${locations[id].lat}`).join(';');
+      const url = `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=true`;
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`Routingdienst antwoordde met status ${response.status}`);
+      const data = await response.json();
+      if (data.code !== 'Ok' || !data.routes.length) throw new Error(data.message || 'Geen wandelroute gevonden');
+      return data.routes[0];
     }
 
     function renderError(error) {
-      panelContent.innerHTML = `<p class="bw-error">De Google Maps-route kon niet worden geladen. ${escapeHtml(error.message)} Controleer je API-sleutel, de API-toestemmingen en je internetverbinding.</p>`;
+      if (error.name === 'AbortError') return;
+      panelContent.innerHTML = `<p class="bw-error">De wandelroute kon niet worden geladen. ${escapeHtml(error.message)} Probeer het later opnieuw.</p>`;
+    }
+
+    function showCartoConfigurationMessage() {
+      panelContent.innerHTML = '<p class="bw-warning">Zet je CARTO Basemaps API-sleutel in <code>window.BEERWOOD_CARTO_API_KEY</code> voordat je deze embed plaatst.</p>';
     }
 
     async function activateFixed(key) {
-      if (!mapReady) {
-        showConfigurationMessage();
+      if (!cartoApiKey) {
+        showCartoConfigurationMessage();
         return;
       }
       mode = key;
@@ -297,19 +284,20 @@
       freeEnd = null;
       customControls.hidden = true;
       updateButtons();
-      syncSelects();
-      clearRoute();
       renderMarkers();
-      const serial = ++requestSerial;
+      syncSelects();
+      if (activeController) activeController.abort();
+      const controller = new AbortController();
+      activeController = controller;
       panelContent.innerHTML = `${routeHeader(key)}<p>Wandelroute laden…</p>`;
       const stopIds = routableIds(routes[key].stopIds);
       try {
-        const route = await fetchWalkingRoute(stopIds);
-        if (serial !== requestSerial) return;
+        const route = await fetchWalkingRoute(stopIds, controller.signal);
+        if (controller.signal.aborted) return;
         drawRoute(route, routes[key].color);
         panelContent.innerHTML = `${routeHeader(key)}${routeResult(route, stopIds)}`;
       } catch (error) {
-        if (serial === requestSerial) renderError(error);
+        renderError(error);
       }
     }
 
@@ -334,21 +322,23 @@
         showFreeInstructions();
         return;
       }
-      const serial = ++requestSerial;
+      if (activeController) activeController.abort();
+      const controller = new AbortController();
+      activeController = controller;
       showFreeInstructions();
       const stopIds = [freeStart, freeEnd];
       try {
-        const route = await fetchWalkingRoute(stopIds);
-        if (serial !== requestSerial) return;
+        const route = await fetchWalkingRoute(stopIds, controller.signal);
+        if (controller.signal.aborted) return;
         drawRoute(route, '#047857');
         panelContent.innerHTML = routeResult(route, stopIds);
       } catch (error) {
-        if (serial === requestSerial) renderError(error);
+        renderError(error);
       }
     }
 
     function chooseFreeLocation(id) {
-      if (mode !== 'free' || !mapReady) return;
+      if (mode !== 'free') return;
       if (freeStart === id && !freeEnd) {
         freeStart = null;
       } else if (!freeStart || freeEnd) {
@@ -359,8 +349,8 @@
       } else {
         freeEnd = id;
       }
-      requestSerial += 1;
-      clearRoute();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
       syncSelects();
       renderMarkers();
       if (freeStart && freeEnd) loadFreeRoute();
@@ -368,8 +358,8 @@
     }
 
     function activateFree() {
-      if (!mapReady) {
-        showConfigurationMessage();
+      if (!cartoApiKey) {
+        showCartoConfigurationMessage();
         return;
       }
       mode = 'free';
@@ -378,9 +368,9 @@
       customControls.hidden = false;
       updateButtons();
       syncSelects();
-      requestSerial += 1;
-      clearRoute();
       renderMarkers();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
       showFreeInstructions();
     }
 
@@ -402,8 +392,8 @@
       freeStart = startSelect.value || null;
       if (freeStart && freeStart === freeEnd) freeEnd = null;
       syncSelects();
-      requestSerial += 1;
-      clearRoute();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
       renderMarkers();
       if (freeStart && freeEnd) loadFreeRoute();
       else showFreeInstructions();
@@ -412,45 +402,19 @@
       freeEnd = endSelect.value || null;
       if (freeEnd && freeEnd === freeStart) freeStart = null;
       syncSelects();
-      requestSerial += 1;
-      clearRoute();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
       renderMarkers();
       if (freeStart && freeEnd) loadFreeRoute();
       else showFreeInstructions();
     });
 
-    async function initialize() {
-      populateSelect(startSelect);
-      populateSelect(endSelect);
-      const apiKey = window.BEERWOOD_GOOGLE_MAPS_API_KEY || '';
-      if (!apiKey) {
-        showConfigurationMessage();
-        return;
-      }
-      try {
-        await loadGoogleMaps(apiKey);
-        const [{ Map }, { Route }] = await Promise.all([
-          google.maps.importLibrary('maps'),
-          google.maps.importLibrary('routes')
-        ]);
-        mapElement.textContent = '';
-        map = new Map(mapElement, {
-          center: { lat: 51.5219, lng: 5.5915 },
-          zoom: 14,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: true,
-          clickableIcons: false
-        });
-        RouteClass = Route;
-        infoWindow = new google.maps.InfoWindow();
-        mapReady = true;
-        activateFixed('A');
-      } catch (error) {
-        renderError(error);
-      }
+    populateSelect(startSelect);
+    populateSelect(endSelect);
+    if (cartoApiKey) activateFixed('A');
+    else {
+      renderMarkers();
+      showCartoConfigurationMessage();
     }
-
-    initialize();
   })();
 </script>
