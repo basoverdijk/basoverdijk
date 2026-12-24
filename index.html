@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeerWood Winter Editie – Routes Lieshout</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; color: #1f2937; background: #f9fafb; }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    h1 { margin-bottom: 8px; }
+    #map { height: 560px; border: 1px solid #d1d5db; border-radius: 12px; }
+    .routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px; }
+    .card { background: white; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; }
+    .card ol { padding-left: 22px; }
+    .card li { margin: 8px 0; }
+    .warning { background: #fffbeb; border-color: #fcd34d; }
+    .marker { display: grid; place-items: center; width: 28px; height: 28px; border: 3px solid white; border-radius: 50%; background: #b45309; color: white; font-weight: 700; box-shadow: 0 2px 6px #0004; }
+    .marker.b { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>BeerWood Winter Editie</h1>
+    <p>Routes door Lieshout. Tik op een locatie voor de adresgegevens.</p>
+    <div id="map" aria-label="Kaart met BeerWood-locations in Lieshout"></div>
+    <div class="routes">
+      <section class="card">
+        <h2>Route A</h2>
+        <ol>
+          <li>Bavaria Brouwerijcafé (Swinkels) – Heuvel 5</li>
+          <li>Brouwersgilde (eigen bier) – Heuvel 6</li>
+          <li>Wilco (Strhopdas) – Dorpsstraat 80</li>
+          <li>Jeffrey (Eeuwige jeugd) – Molendreef 12</li>
+          <li>Angel (Holevoort) – Burgemeester Mostermanslaan 28</li>
+          <li>De Molen (Hooglander) – Molenstraat 40</li>
+        </ol>
+      </section>
+      <section class="card warning">
+        <h2>Route B – concept</h2>
+        <ol>
+          <li>Bavaria Brouwerijcafé (Swinkels) – Heuvel 5</li>
+          <li>Brouwersgilde (eigen bier) – Heuvel 6</li>
+          <li>Abonné (Strhopdas) – Lankelaar 23</li>
+          <li>Twan (Eeuwige jeugd) – Schutstraat 29A</li>
+          <li>Holevoort – locatie volgt nog</li>
+          <li>De Molen (Hooglander) – Molenstraat 40</li>
+        </ol>
+        <p>De exacte locatie van Holevoort ontbreekt nog. De coördinaat van Lankelaar 23 is een benadering.</p>
+      </section>
+    </div>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    (() => {
+      const locations = [
+        { name: 'Bavaria Brouwerijcafé', address: 'Heuvel 5, Lieshout', lat: 51.51781254, lng: 5.59576105, route: 'A' },
+        { name: 'Brouwersgilde', address: 'Heuvel 6, Lieshout', lat: 51.51809033, lng: 5.59623777, route: 'A' },
+        { name: 'Wilco', address: 'Dorpsstraat 80, Lieshout', lat: 51.52285854, lng: 5.59386784, route: 'A' },
+        { name: 'Jeffrey', address: 'Molendreef 12, Lieshout', lat: 51.52333571, lng: 5.58827929, route: 'A' },
+        { name: 'Angel', address: 'Burgemeester Mostermanslaan 28, Lieshout', lat: 51.51712071, lng: 5.59049929, route: 'A' },
+        { name: 'De Molen', address: 'Molenstraat 40, Lieshout', lat: 51.51543768, lng: 5.59173072, route: 'A' },
+        { name: 'Abonné', address: 'Lankelaar 23, Lieshout (benadering)', lat: 51.52254016, lng: 5.59189975, route: 'B' },
+        { name: 'Twan', address: 'Schutstraat 29A, Lieshout', lat: 51.52320974, lng: 5.58633127, route: 'B' }
+      ];
+      const map = L.map('map').setView([51.5219, 5.5915], 14);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 20,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      }).addTo(map);
+      locations.forEach(location => {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="marker ${location.route === 'B' ? 'b' : ''}">${location.route}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        L.marker([location.lat, location.lng], { icon }).addTo(map)
+          .bindPopup(`<strong>${location.name}</strong><br>${location.address}`);
+      });
+    })();
+  </script>
+</body>
+</html>
