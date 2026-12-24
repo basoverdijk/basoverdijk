@@ -1,0 +1,401 @@
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  #beerwood-app { --bw-a: #b45309; --bw-b: #1d4ed8; --bw-free: #047857; max-width: 1100px; margin: 0 auto; padding: 16px; color: #1f2937; font-family: system-ui, sans-serif; }
+  #beerwood-app *, #beerwood-app *::before, #beerwood-app *::after { box-sizing: border-box; }
+  #beerwood-app h1 { margin: 0 0 8px; }
+  #beerwood-app h2 { margin-top: 0; }
+  #beerwood-app .bw-header p { margin: 0; }
+  #beerwood-app .bw-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  #beerwood-app .bw-button, #beerwood-app select { font: inherit; }
+  #beerwood-app .bw-button { padding: 8px 14px; border: 1px solid #d1d5db; border-radius: 999px; background: #fff; color: #1f2937; cursor: pointer; }
+  #beerwood-app .bw-button[aria-pressed="true"] { border-color: #111827; background: #111827; color: #fff; }
+  #beerwood-app .bw-button.bw-free[aria-pressed="true"] { border-color: var(--bw-free); background: var(--bw-free); }
+  #beerwood-app .bw-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+  #beerwood-map { z-index: 0; height: 560px; border: 1px solid #d1d5db; border-radius: 12px; }
+  #beerwood-panel { max-height: 560px; overflow: auto; padding: 16px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
+  #beerwood-app .bw-custom-controls { display: grid; gap: 10px; margin-bottom: 16px; }
+  #beerwood-app .bw-custom-controls[hidden] { display: none; }
+  #beerwood-app label { display: grid; gap: 4px; font-size: .9rem; font-weight: 600; }
+  #beerwood-app select { width: 100%; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
+  #beerwood-app .bw-summary { margin: 12px 0; padding: 12px; border-radius: 8px; background: #f3f4f6; }
+  #beerwood-app .bw-leg { padding: 12px 0; border-top: 1px solid #e5e7eb; }
+  #beerwood-app .bw-leg h3 { margin: 0 0 4px; font-size: 1rem; }
+  #beerwood-app .bw-meta { color: #4b5563; font-size: .9rem; }
+  #beerwood-app details { margin-top: 8px; }
+  #beerwood-app summary { cursor: pointer; font-weight: 600; }
+  #beerwood-app ol { padding-left: 22px; }
+  #beerwood-app .bw-warning { padding: 10px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; }
+  #beerwood-app .bw-error { color: #b91c1c; }
+  #beerwood-app .bw-marker { display: grid; place-items: center; width: 30px; height: 30px; border: 3px solid #fff; border-radius: 50%; color: #fff; font-weight: 700; box-shadow: 0 2px 6px #0005; }
+  #beerwood-app .bw-marker-a { background: var(--bw-a); }
+  #beerwood-app .bw-marker-b { background: var(--bw-b); }
+  #beerwood-app .bw-marker-free { background: #4b5563; }
+  #beerwood-app .bw-marker-start { background: var(--bw-free); }
+  #beerwood-app .bw-marker-end { background: var(--bw-b); }
+  #beerwood-app .bw-marker-selected { outline: 3px solid #111827; outline-offset: 2px; }
+  @media (max-width: 800px) {
+    #beerwood-app .bw-layout { grid-template-columns: 1fr; }
+    #beerwood-map { height: 420px; }
+    #beerwood-panel { max-height: none; }
+  }
+</style>
+<main id="beerwood-app">
+  <header class="bw-header">
+    <h1>BeerWood Winter Editie</h1>
+    <p>Bekijk route A of B, of tik zelf twee locations voor een wandelroute in Lieshout.</p>
+  </header>
+  <div class="bw-controls" role="group" aria-label="Kies een route">
+    <button type="button" class="bw-button" id="bw-route-a" aria-pressed="true">Route A</button>
+    <button type="button" class="bw-button" id="bw-route-b" aria-pressed="false">Route B</button>
+    <button type="button" class="bw-button bw-free" id="bw-free" aria-pressed="false">Zelf twee locations</button>
+  </div>
+  <div class="bw-layout">
+    <div id="beerwood-map" aria-label="Interactieve kaart met BeerWood-locations in Lieshout"></div>
+    <aside id="beerwood-panel">
+      <div class="bw-custom-controls" id="bw-custom-controls" hidden>
+        <label>Startlocation
+          <select id="bw-start"></select>
+        </label>
+        <label>Eindlocation
+          <select id="bw-end"></select>
+        </label>
+      </div>
+      <div id="bw-panel-content" aria-live="polite"></div>
+    </aside>
+  </div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  (() => {
+    const locations = {
+      bavaria: { name: 'Bavaria Brouwerijcafé', detail: 'Swinkels · Heuvel 5', lat: 51.51781254, lng: 5.59576105 },
+      brouwersgilde: { name: 'Brouwersgilde', detail: 'Eigen bier · Heuvel 6', lat: 51.51809033, lng: 5.59623777 },
+      wilco: { name: 'Wilco', detail: 'Strhopdas · Dorpsstraat 80', lat: 51.52285854, lng: 5.59386784 },
+      jeffrey: { name: 'Jeffrey', detail: 'Eeuwige jeugd · Molendreef 12', lat: 51.52333571, lng: 5.58827929 },
+      angel: { name: 'Angel', detail: 'Holevoort · Burgemeester Mostermanslaan 28', lat: 51.51712071, lng: 5.59049929 },
+      molen: { name: 'De Molen', detail: 'Hooglander · Molenstraat 40', lat: 51.51543768, lng: 5.59173072 },
+      abonne: { name: 'Abonné', detail: 'Strhopdas · Lankelaar 23', lat: 51.52254016, lng: 5.59189975, approximate: true },
+      twan: { name: 'Twan', detail: 'Eeuwige jeugd · Schutstraat 29A', lat: 51.52320974, lng: 5.58633127 },
+      holevoort: { name: 'Holevoort', detail: 'Locatie volgt nog', lat: null, lng: null }
+    };
+    const routes = {
+      A: {
+        color: '#b45309',
+        markerClass: 'bw-marker-a',
+        stopIds: ['bavaria', 'brouwersgilde', 'wilco', 'jeffrey', 'angel', 'molen'],
+        note: ''
+      },
+      B: {
+        color: '#1d4ed8',
+        markerClass: 'bw-marker-b',
+        stopIds: ['bavaria', 'brouwersgilde', 'abonne', 'twan', 'holevoort', 'molen'],
+        note: 'Concept: Holevoort heeft nog geen adres. De wandeltijd tussen Twan en De Molen is daarom zonder Holevoort berekend. De coördinaat van Abonné op Lankelaar 23 is een benadering.'
+      }
+    };
+    const panelContent = document.getElementById('bw-panel-content');
+    const customControls = document.getElementById('bw-custom-controls');
+    const startSelect = document.getElementById('bw-start');
+    const endSelect = document.getElementById('bw-end');
+    const routeAButton = document.getElementById('bw-route-a');
+    const routeBButton = document.getElementById('bw-route-b');
+    const freeButton = document.getElementById('bw-free');
+    const map = L.map('beerwood-map').setView([51.5219, 5.5915], 14);
+    const markerLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    let mode = 'A';
+    let freeStart = null;
+    let freeEnd = null;
+    let activeController = null;
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
+      maxZoom: 20,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+
+    const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#039;'
+    })[character]);
+
+    const isKnown = id => locations[id].lat !== null && locations[id].lng !== null;
+    const routableIds = ids => ids.filter(isKnown);
+
+    function formatDistance(meters) {
+      if (meters < 1000) return `${Math.round(meters)} m`;
+      return `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
+    }
+
+    function formatDuration(seconds) {
+      const minutes = Math.round(seconds / 60);
+      if (minutes < 1) return 'minder dan 1 min';
+      if (minutes < 60) return `ongeveer ${minutes} min`;
+      const hours = Math.floor(minutes / 60);
+      const remainder = minutes % 60;
+      return `ongeveer ${hours} u${remainder ? ` ${remainder} min` : ''}`;
+    }
+
+    function stepDescription(step) {
+      const road = step.name ? ` via ${step.name}` : '';
+      const type = step.maneuver.type;
+      if (type === 'depart') return `Vertrek${road}`;
+      if (type === 'arrive') return 'Aankomst';
+      const modifiers = {
+        left: 'links',
+        right: 'rechts',
+        straight: 'rechtdoor',
+        'slight left': 'licht links',
+        'slight right': 'licht rechts',
+        'sharp left': 'scherp links',
+        'sharp right': 'scherp rechts'
+      };
+      const modifier = modifiers[step.maneuver.modifier] || '';
+      const actions = {
+        turn: 'Sla',
+        continue: 'Blijf',
+        'new name': 'Blijf',
+        merge: 'Voeg in',
+        fork: 'Kies',
+        roundabout: 'Neem de rotonde',
+        rotary: 'Neem de rotonde',
+        exit: 'Neem de uitrit',
+        'off ramp': 'Neem de afrit',
+        'on ramp': 'Neem de oprit',
+        'end of road': 'Aan het einde van de weg'
+      };
+      const action = actions[type] || type;
+      const withModifier = modifier && !['roundabout', 'rotary', 'exit', 'off ramp', 'on ramp'].includes(type)
+        ? ` ${modifier}`
+        : '';
+      return `${action}${withModifier}${road}`;
+    }
+
+    function markerIcon(id, label, markerClass, selected) {
+      return L.divIcon({
+        className: '',
+        html: `<div class="bw-marker ${markerClass}${selected ? ' bw-marker-selected' : ''}">${escapeHtml(label)}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+    }
+
+    function renderMarkers() {
+      markerLayer.clearLayers();
+      if (mode === 'free') {
+        Object.entries(locations).filter(([id]) => isKnown(id)).forEach(([id, location]) => {
+          const isStart = id === freeStart;
+          const isEnd = id === freeEnd;
+          const markerClass = isStart ? 'bw-marker-start' : isEnd ? 'bw-marker-end' : 'bw-marker-free';
+          const label = isStart ? 'A' : isEnd ? 'B' : '•';
+          const marker = L.marker([location.lat, location.lng], {
+            icon: markerIcon(id, label, markerClass, isStart || isEnd)
+          }).addTo(markerLayer);
+          marker.on('click', () => chooseFreeLocation(id));
+        });
+        return;
+      }
+      const config = routes[mode];
+      config.stopIds.forEach((id, index) => {
+        if (!isKnown(id)) return;
+        const location = locations[id];
+        const marker = L.marker([location.lat, location.lng], {
+          icon: markerIcon(id, index + 1, config.markerClass, false)
+        }).addTo(markerLayer);
+        marker.bindPopup(`<strong>${escapeHtml(location.name)}</strong><br>${escapeHtml(location.detail)}`);
+      });
+    }
+
+    function updateButtons() {
+      routeAButton.setAttribute('aria-pressed', String(mode === 'A'));
+      routeBButton.setAttribute('aria-pressed', String(mode === 'B'));
+      freeButton.setAttribute('aria-pressed', String(mode === 'free'));
+    }
+
+    function syncSelects() {
+      startSelect.value = freeStart || '';
+      endSelect.value = freeEnd || '';
+    }
+
+    function routeHeader(key) {
+      const config = routes[key];
+      const stops = config.stopIds.map(id => {
+        const location = locations[id];
+        const suffix = isKnown(id) ? '' : ' – locatie volgt nog';
+        return `<li>${escapeHtml(location.name)}${suffix}</li>`;
+      }).join('');
+      const note = config.note ? `<p class="bw-warning">${escapeHtml(config.note)}</p>` : '';
+      return `<h2>Route ${key}</h2>${note}<ol>${stops}</ol>`;
+    }
+
+    function routeResult(route, stopIds) {
+      const legs = route.legs.map((leg, index) => {
+        const from = locations[stopIds[index]].name;
+        const to = locations[stopIds[index + 1]].name;
+        const steps = leg.steps.filter(step => step.distance > 0 && step.maneuver.type !== 'arrive');
+        const instructions = steps.length ? `<details><summary>Routebeschrijving</summary><ol>${steps.map(step => `<li>${escapeHtml(stepDescription(step))}</li>`).join('')}</ol></details>` : '';
+        return `<section class="bw-leg"><h3>${index + 1}. ${escapeHtml(from)} → ${escapeHtml(to)}</h3><div class="bw-meta">${formatDistance(leg.distance)} · ${formatDuration(leg.duration)}</div>${instructions}</section>`;
+      }).join('');
+      const approximate = stopIds.some(id => locations[id].approximate)
+        ? '<p class="bw-warning">Let op: de coördinaat van Abonné op Lankelaar 23 is een benadering.</p>'
+        : '';
+      return `<div class="bw-summary"><strong>${formatDistance(route.distance)} · ${formatDuration(route.duration)}</strong><br>${escapeHtml(locations[stopIds[0]].name)} → ${escapeHtml(locations[stopIds[stopIds.length - 1]].name)}</div>${approximate}${legs}`;
+    }
+
+    function drawRoute(route, color) {
+      routeLayer.clearLayers();
+      const line = L.geoJSON(route.geometry, {
+        style: { color, weight: 5, opacity: 0.85 }
+      }).addTo(routeLayer);
+      map.fitBounds(line.getBounds(), { padding: [30, 30] });
+    }
+
+    async function fetchWalkingRoute(stopIds, signal) {
+      const coordinates = stopIds.map(id => `${locations[id].lng},${locations[id].lat}`).join(';');
+      const url = `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=true`;
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`Routingdienst antwoordde met status ${response.status}`);
+      const data = await response.json();
+      if (data.code !== 'Ok' || !data.routes.length) throw new Error(data.message || 'Geen wandelroute gevonden');
+      return data.routes[0];
+    }
+
+    function renderError(error) {
+      if (error.name === 'AbortError') return;
+      panelContent.innerHTML = `<p class="bw-error">De wandelroute kon niet worden geladen. ${escapeHtml(error.message)} Probeer het later opnieuw.</p>`;
+    }
+
+    async function activateFixed(key) {
+      mode = key;
+      freeStart = null;
+      freeEnd = null;
+      customControls.hidden = true;
+      updateButtons();
+      renderMarkers();
+      syncSelects();
+      if (activeController) activeController.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      panelContent.innerHTML = `${routeHeader(key)}<p>Wandelroute laden…</p>`;
+      const stopIds = routableIds(routes[key].stopIds);
+      try {
+        const route = await fetchWalkingRoute(stopIds, controller.signal);
+        if (controller.signal.aborted) return;
+        drawRoute(route, routes[key].color);
+        panelContent.innerHTML = `${routeHeader(key)}${routeResult(route, stopIds)}`;
+      } catch (error) {
+        renderError(error);
+      }
+    }
+
+    function showFreeInstructions() {
+      if (freeStart && freeEnd && freeStart === freeEnd) {
+        panelContent.innerHTML = '<p class="bw-error">Kies twee verschillende locations.</p>';
+        return;
+      }
+      if (freeStart && freeEnd) {
+        panelContent.innerHTML = `<p>Wandelroute tussen <strong>${escapeHtml(locations[freeStart].name)}</strong> en <strong>${escapeHtml(locations[freeEnd].name)}</strong> laden…</p>`;
+        return;
+      }
+      if (freeStart) {
+        panelContent.innerHTML = `<p>Start: <strong>${escapeHtml(locations[freeStart].name)}</strong>. Tik nu een eindlocation op de kaart of kies deze in het menu.</p>`;
+        return;
+      }
+      panelContent.innerHTML = '<p>Tik eerst een startlocation en daarna een eindlocation op de kaart. Je kunt ook de twee menu’s gebruiken.</p>';
+    }
+
+    async function loadFreeRoute() {
+      if (!freeStart || !freeEnd || freeStart === freeEnd) {
+        showFreeInstructions();
+        return;
+      }
+      if (activeController) activeController.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      showFreeInstructions();
+      const stopIds = [freeStart, freeEnd];
+      try {
+        const route = await fetchWalkingRoute(stopIds, controller.signal);
+        if (controller.signal.aborted) return;
+        drawRoute(route, '#047857');
+        panelContent.innerHTML = routeResult(route, stopIds);
+      } catch (error) {
+        renderError(error);
+      }
+    }
+
+    function chooseFreeLocation(id) {
+      if (mode !== 'free') return;
+      if (freeStart === id && !freeEnd) {
+        freeStart = null;
+      } else if (!freeStart || freeEnd) {
+        freeStart = id;
+        freeEnd = null;
+      } else if (id === freeStart) {
+        freeEnd = null;
+      } else {
+        freeEnd = id;
+      }
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
+      syncSelects();
+      renderMarkers();
+      if (freeStart && freeEnd) loadFreeRoute();
+      else showFreeInstructions();
+    }
+
+    function activateFree() {
+      mode = 'free';
+      freeStart = null;
+      freeEnd = null;
+      customControls.hidden = false;
+      updateButtons();
+      syncSelects();
+      renderMarkers();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
+      showFreeInstructions();
+    }
+
+    function populateSelect(select) {
+      select.innerHTML = '<option value="">Kies een location</option>';
+      Object.entries(locations).forEach(([id, location]) => {
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = location.name;
+        option.disabled = !isKnown(id);
+        select.appendChild(option);
+      });
+    }
+
+    routeAButton.addEventListener('click', () => activateFixed('A'));
+    routeBButton.addEventListener('click', () => activateFixed('B'));
+    freeButton.addEventListener('click', activateFree);
+    startSelect.addEventListener('change', () => {
+      freeStart = startSelect.value || null;
+      if (freeStart && freeStart === freeEnd) freeEnd = null;
+      syncSelects();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
+      renderMarkers();
+      if (freeStart && freeEnd) loadFreeRoute();
+      else showFreeInstructions();
+    });
+    endSelect.addEventListener('change', () => {
+      freeEnd = endSelect.value || null;
+      if (freeEnd && freeEnd === freeStart) freeStart = null;
+      syncSelects();
+      if (activeController) activeController.abort();
+      routeLayer.clearLayers();
+      renderMarkers();
+      if (freeStart && freeEnd) loadFreeRoute();
+      else showFreeInstructions();
+    });
+
+    populateSelect(startSelect);
+    populateSelect(endSelect);
+    activateFixed('A');
+  })();
+</script>
