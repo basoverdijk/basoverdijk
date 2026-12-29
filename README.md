@@ -24,6 +24,7 @@ Voor productie is het verstandig een eigen wandeltrouteringsdienst af te spreken
 ## Routegegevens
 
 - De coördinaten zijn opgehaald via de PDOK-locatieserver.
-- Holevoort heeft nog geen adres. Route B is daarom een concept en berekent de verbinding tussen Twan en De Molen zonder Holevoort.
+- De zes brouwerijafbeeldingen zijn als embedded data in `beerwood-routes.html` opgenomen; aparte hosting is niet nodig.
+- Stan op Vogelenzang 47 is toegevoegd als Holevoort-stop in route B.
 - Lankelaar 23 ontbreekt als exact adres in PDOK; de getoonde coördinaat is een benadering van postcode 5737 ES.
 - PDOK registreert het adres van Twan als Schutsstraat 29a.
